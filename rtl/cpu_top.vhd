@@ -4,7 +4,7 @@
 -- RV64IMA CPU Top Level (M-mode MCU)
 -- VHDL-2008
 -- 5-stage in-order pipeline: Fetch -> Decode -> Execute -> Memory -> Writeback
--- M-mode only, no cache, AXI4 bus interface via spirit_mem_iface
+-- M-mode only, I/D caches and AXI4 bus interface via spirit_mem_cached
 -- AMO support: LR/SC + RMW atomics with bus lock
 
 library ieee;
@@ -392,9 +392,8 @@ begin
     ---------------------------------------------------------------------------
     -- Fetch Stage
     ---------------------------------------------------------------------------
-    -- The fetch drives ibus_addr; mem_iface returns ibus_rdata asynchronously
-    -- For MCU (no cache), fetch presents address and expects data next cycle
-    -- via mem_iface AXI transaction
+    -- The fetch drives ibus_addr; spirit_mem_cached returns ibus_rdata
+    -- (registered, with ibus_valid) several cycles after accepting ibus_req
     ibus_req <= pipeline_valid and not halted_reg and not wfi_stall
                 and not ifetch_pending and not ifetch_data_valid
                 and not dbus_stall and not mul_stall and not div_stall and not amo_stall

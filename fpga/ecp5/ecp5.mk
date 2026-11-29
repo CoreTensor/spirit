@@ -46,11 +46,12 @@ docker-flash-diag-ecp5:
 	$(ECP5_DOCKER_RUN) make flash-diag-ecp5 $(ECP5_DOCKER_VARS)
 
 # ---------------------------------------------------------------------------
-# SPIRIT MCU — Flash XIP boot + BRAM scratch (M-mode only, no MMU/cache)
+# SPIRIT MCU — Flash XIP boot + BRAM scratch (M-mode only, no MMU)
 #
 # CPU boots from SPI flash at 0x20000000 (qspi_xip maps to flash 0x200000).
-# BRAM at 0x80000000 for stack/data. Bitstream and firmware are independent:
-#   - Bitstream: make docker-synth-spirit-ecp5 (boot ROM has empty BRAM)
+# BRAM at 0x80000000 for stack/data. Bitstream and firmware are built separately:
+#   - Bitstream: make docker-synth-spirit-ecp5 (boot ROM BRAM is initialized
+#     from $(SPIRIT_BOOT_PROG).bin, default spirit_megatest)
 #   - Firmware:  make spirit-flash-write FIRMWARE=path/to/foo.bin
 # ---------------------------------------------------------------------------
 SPIRIT_ECP5_SRCS := $(COMMON_DIR)/rtl/safe_numeric_pkg.vhd $(COMMON_DIR)/rtl/axi4_pkg.vhd $(SPIRIT_PKGS) $(SPIRIT_RTL) \

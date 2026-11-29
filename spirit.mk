@@ -19,7 +19,7 @@ include tests/tests.mk
 # the generated VHDL is committed and is the source of truth for builds.
 # Regenerate explicitly; builds never regenerate them implicitly.  (g6 had
 # an mtime-based rule, so a fresh clone silently regenerated decode.vhd and
-# dropped a hand fix: LW sign extension.  check-decode-spirit reports such
+# dropped a hand fix: AMO*.W sign extension.  check-decode-spirit reports such
 # drift between the generator and the committed files.)
 SPIRIT_GEN := rtl/spirit_isa_pkg.vhd rtl/decode.vhd rtl/immgen.vhd
 
