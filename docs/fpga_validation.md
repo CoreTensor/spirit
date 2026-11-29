@@ -5,6 +5,11 @@ SPDX-License-Identifier: CERN-OHL-S-2.0
 
 # FPGA Validation: SPIRIT Instruction Testing on ECP5
 
+> Note: this is the validation log from the g6 monorepo. The per-instruction
+> `fpga_test_*` programs it mentions are no longer in the repository; the
+> current firmware is `fpga/ecp5/spirit_megatest.S` (all ISA tests) and
+> `spirit_smp_test.S`. Commands below use the current target names.
+
 Systematic validation of every SPIRIT instruction on ECP5 hardware.
 No trace buffer — LEDs are the ONLY diagnostic output.
 
@@ -44,10 +49,10 @@ No trace buffer — LEDs are the ONLY diagnostic output.
 
 ```bash
 # Clean + synthesize in Docker (ALWAYS use Docker — OOM protection):
-make docker-synth-ecp5 ECP5_BOOT_PROG=fpga_test_branch
+make docker-synth-spirit-ecp5 SPIRIT_BOOT_PROG=fpga_test_branch
 
 # Program FPGA:
-make program-ecp5
+make program-spirit-ecp5
 ```
 
 For M-extension tests, pass `-march` in `gen_flash_bin.sh`:
@@ -59,11 +64,11 @@ For M-extension tests, pass `-march` in `gen_flash_bin.sh`:
 
 If `make` says "Nothing to be done", the bitstream is cached. Force a rebuild:
 ```bash
-# Clean all ECP5 artifacts (run inside Docker since files are root-owned):
-docker run --rm -v $(pwd):/src -w /src g6-ecp5-synth make clean-ecp5
+# Clean all ECP5 artifacts:
+make clean
 
 # Then rebuild:
-make docker-synth-ecp5 ECP5_BOOT_PROG=fpga_test_branch
+make docker-synth-spirit-ecp5 SPIRIT_BOOT_PROG=fpga_test_branch
 ```
 
 ## Known Pitfalls
@@ -79,34 +84,36 @@ from scratch is the correct fix.
 
 ### Docker file ownership
 
-Docker runs as root, so generated files (`.json`, `.config`, `.bit`,
-`boot_rom_synth.vhd`) are root-owned. Use `docker run ... make clean-ecp5`
-to delete them, or use sudo if needed.
+The Docker targets run the container as the invoking user
+(`ECP5_DOCKER_RUN` in rtl-build), so generated files (`.json`, `.config`,
+`.bit`, `spirit_boot_rom_synth.vhd`) are owned by you and `make clean`
+removes them. (Older g6 builds ran as root; delete any leftover root-owned
+files with sudo.)
 
 ### Switching boot programs
 
-When changing `ECP5_BOOT_PROG`, `make` may skip the rebuild if the bitstream
-is newer than sources.  Always `clean-ecp5` before switching programs.
+When changing `SPIRIT_BOOT_PROG`, `make` may skip the rebuild if the bitstream
+is newer than sources.  Always `make clean` before switching programs.
 
 ## Debugging Commands
 
 ```bash
 # Check synthesis container status:
-docker ps --filter ancestor=g6-ecp5-synth
+docker ps --filter ancestor=coretensor-ecp5-synth
 docker logs --tail 5 <container_id>
 
 # Verify boot ROM binary content:
-riscv64-unknown-elf-objdump -d boards/ecp5/fpga_test_branch.elf | head -40
+riscv64-unknown-elf-objdump -d fpga/ecp5/fpga_test_branch.elf | head -40
 
 # Verify boot ROM VHDL was generated from correct binary:
-head -3 boards/ecp5/boot_rom_synth.vhd
-# Should show: "Source: boards/ecp5/<your_test>.bin"
+head -3 fpga/ecp5/spirit_boot_rom_synth.vhd
+# Should show: "Source: fpga/ecp5/<your_test>.bin"
 
 # Check BRAM utilization in nextpnr output:
 docker logs <container_id> 2>&1 | grep -i "DP16KD\|BRAM\|EBR"
 
 # Verify binary matches ROM VHDL data:
-xxd boards/ecp5/fpga_test_branch.bin | head -5
+xxd fpga/ecp5/fpga_test_branch.bin | head -5
 # Compare with rom_0(0), rom_1(0), etc. in boot_rom_synth.vhd
 ```
 
