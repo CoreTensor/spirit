@@ -1,0 +1,1472 @@
+# SPDX-FileCopyrightText: 2026 CoreTensor Inc.
+# SPDX-License-Identifier: CERN-OHL-S-2.0
+#
+# SPIRIT M-mode MCU Test Data — Single Source of Truth for Test Generation
+#
+# Generated files (by tools/gen_spirit_tests.py):
+#   tests/isa/<name>.S — one test per entry
+#
+# Hand-written tests NOT generated from this file:
+#   csrrw, csrrs, csrrc, csrrwi, csrrsi, csrrci,
+#   ecall, ebreak_trap, fence, fence_i,
+#   mret, timer_intr, sw_intr, intr_mask,
+#   lr_sc_w, lr_sc_d, misalign_load, misalign_store
+
+# =============================================================================
+# Profiles — Reusable test templates
+# =============================================================================
+
+# rd = rs1 OP rs2 (register-register ALU)
+[profile.alu_rr]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    li {rs1}, {v1}
+    li {rs2}, {v2}
+    {op} {rd}, {rs1}, {rs2}
+    csrw 0x7C0, zero
+"""
+
+# rd = rs1 OP imm (register-immediate ALU)
+[profile.alu_ri]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    li {rs1}, {v1}
+    {op} {rd}, {rs1}, {imm}
+    csrw 0x7C0, zero
+"""
+
+# rd = rs1 OP rs2, using addi for setup (small values only)
+[profile.alu_rr_addi]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    addi {rs1}, zero, {v1}
+    addi {rs2}, zero, {v2}
+    {op} {rd}, {rs1}, {rs2}
+    csrw 0x7C0, zero
+"""
+
+# rd = rs1 OP imm, single setup (simple immediate test)
+[profile.alu_ri_simple]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    addi {rd}, zero, {v1}
+    csrw 0x7C0, zero
+"""
+
+# Load test: store value, load it back
+[profile.load_signed]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    la t0, data
+    li a0, {store_val}
+    {store_op} a0, 0(t0)
+    {op} a1, 0(t0)
+    csrw 0x7C0, zero
+
+.align 3
+data:
+    .dword 0
+"""
+
+# Store test: store value, load it back to verify
+[profile.store_verify]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    la t0, data
+    li a0, {store_val}
+    {op} a0, 0(t0)
+    {load_op} a1, 0(t0)
+    csrw 0x7C0, zero
+
+.align 3
+data:
+    .dword 0
+"""
+
+# Branch taken test
+[profile.branch_taken]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    li a0, {v1}
+    li a1, {v2}
+    {op} a0, a1, taken
+    li a2, 1
+    j done
+taken:
+    li a2, 42
+done:
+    csrw 0x7C0, zero
+"""
+
+# Branch taken (simple, no j done)
+[profile.branch_taken_simple]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    li a0, {v1}
+    li a1, {v2}
+    {op} a0, a1, target
+    li a2, 1
+target:
+    li a2, 42
+    csrw 0x7C0, zero
+"""
+
+# AMO test: atomically operate on address 0 (word)
+[profile.amo]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    li a1, {v1}
+    {op}.w a0, a1, 0(zero)
+    csrw 0x7C0, zero
+"""
+
+# AMO.D test: store 64-bit value, AMO.D, load result
+[profile.amo_d]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    la t0, data
+    li a1, {v1}
+    sd a1, 0(t0)
+    li a1, {v2}
+    {op}.d a0, a1, (t0)
+    ld a2, 0(t0)
+    csrw 0x7C0, zero
+.align 3
+data:
+    .dword 0
+"""
+
+# Upper immediate
+[profile.upper_imm]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    {op} a0, {imm}
+    csrw 0x7C0, zero
+"""
+
+# MULH-family: needs large values and careful setup
+[profile.mulh_large]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    li {rs1}, {v1}
+    addi {rs2}, zero, {v2}
+    {op} {rd}, {rs1}, {rs2}
+    csrw 0x7C0, zero
+"""
+
+# MULHSU special: needs pipeline hazard NOPs
+[profile.mulhsu]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    li a1, {v1}
+    li a2, 1
+    nop
+    nop
+    nop
+    slli a2, a2, 63
+    nop
+    nop
+    nop
+    {op} a0, a1, a2
+    csrw 0x7C0, zero
+"""
+
+# Division edge-case: rd = rs1 OP rs2 with div-by-zero or overflow
+[profile.div_edge]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    li a1, {v1}
+    li a2, {v2}
+    {op} a0, a1, a2
+    csrw 0x7C0, zero
+"""
+
+# W-variant sign extension test: verify 32-bit result sign-extends to 64-bit
+[profile.w_sext]
+template = """# RISC-V {TITLE} Test
+.global _start
+_start:
+    li a1, {v1}
+    li a2, {v2}
+    {op} a0, a1, a2
+    csrw 0x7C0, zero
+"""
+
+# =============================================================================
+# Test Definitions
+# =============================================================================
+
+# --- ALU Register-Register ---
+
+[[test]]
+name = "add"
+title = "ADD"
+profile = "alu_rr_addi"
+op = "add"
+rd = "a0"
+rs1 = "a1"
+rs2 = "a2"
+v1 = "10"
+v2 = "20"
+
+[[test]]
+name = "sub"
+title = "SUB"
+profile = "alu_rr"
+op = "sub"
+rd = "a2"
+rs1 = "a0"
+rs2 = "a1"
+v1 = "10"
+v2 = "3"
+
+[[test]]
+name = "and"
+title = "AND"
+profile = "alu_rr"
+op = "and"
+rd = "a2"
+rs1 = "a0"
+rs2 = "a1"
+v1 = "0xFF"
+v2 = "0x0F"
+
+[[test]]
+name = "or"
+title = "OR"
+profile = "alu_rr"
+op = "or"
+rd = "a2"
+rs1 = "a0"
+rs2 = "a1"
+v1 = "0xF0"
+v2 = "0x0F"
+
+[[test]]
+name = "xor"
+title = "XOR"
+profile = "alu_rr"
+op = "xor"
+rd = "a2"
+rs1 = "a0"
+rs2 = "a1"
+v1 = "0xFF"
+v2 = "0x0F"
+
+[[test]]
+name = "sll"
+title = "SLL"
+profile = "alu_rr"
+op = "sll"
+rd = "a2"
+rs1 = "a0"
+rs2 = "a1"
+v1 = "1"
+v2 = "3"
+
+[[test]]
+name = "srl"
+title = "SRL"
+profile = "alu_rr"
+op = "srl"
+rd = "a2"
+rs1 = "a0"
+rs2 = "a1"
+v1 = "16"
+v2 = "2"
+
+[[test]]
+name = "sra"
+title = "SRA"
+profile = "alu_rr"
+op = "sra"
+rd = "a2"
+rs1 = "a0"
+rs2 = "a1"
+v1 = "-8"
+v2 = "1"
+
+[[test]]
+name = "slt"
+title = "SLT"
+profile = "alu_rr"
+op = "slt"
+rd = "a2"
+rs1 = "a0"
+rs2 = "a1"
+v1 = "-2"
+v2 = "-1"
+
+[[test]]
+name = "sltu"
+title = "SLTU"
+profile = "alu_rr"
+op = "sltu"
+rd = "a2"
+rs1 = "a0"
+rs2 = "a1"
+v1 = "1"
+v2 = "-1"
+
+# --- ALU Register-Immediate ---
+
+[[test]]
+name = "addi"
+title = "ADDI"
+profile = "alu_ri_simple"
+op = "addi"
+rd = "a0"
+v1 = "42"
+
+[[test]]
+name = "andi"
+title = "ANDI"
+profile = "alu_ri"
+op = "andi"
+rd = "a1"
+rs1 = "a0"
+v1 = "0xFF"
+imm = "0x0F"
+
+[[test]]
+name = "ori"
+title = "ORI"
+profile = "alu_ri"
+op = "ori"
+rd = "a1"
+rs1 = "a0"
+v1 = "0xF0"
+imm = "0x0F"
+
+[[test]]
+name = "xori"
+title = "XORI"
+profile = "alu_ri"
+op = "xori"
+rd = "a1"
+rs1 = "a0"
+v1 = "0xFF"
+imm = "0x0F"
+
+[[test]]
+name = "slli"
+title = "SLLI"
+profile = "alu_ri"
+op = "slli"
+rd = "a1"
+rs1 = "a0"
+v1 = "1"
+imm = "3"
+
+[[test]]
+name = "srli"
+title = "SRLI"
+profile = "alu_ri"
+op = "srli"
+rd = "a1"
+rs1 = "a0"
+v1 = "16"
+imm = "2"
+
+[[test]]
+name = "srai"
+title = "SRAI"
+profile = "alu_ri"
+op = "srai"
+rd = "a1"
+rs1 = "a0"
+v1 = "-8"
+imm = "1"
+
+[[test]]
+name = "slti"
+title = "SLTI"
+profile = "alu_ri"
+op = "slti"
+rd = "a1"
+rs1 = "a0"
+v1 = "-2"
+imm = "-1"
+
+[[test]]
+name = "sltiu"
+title = "SLTIU"
+profile = "alu_ri"
+op = "sltiu"
+rd = "a1"
+rs1 = "a0"
+v1 = "1"
+imm = "2"
+
+# --- W-Variants (32-bit ALU, sign-extend to 64-bit) ---
+
+[[test]]
+name = "addw"
+title = "ADDW"
+profile = "alu_rr"
+op = "addw"
+rd = "a2"
+rs1 = "a0"
+rs2 = "a1"
+v1 = "0x80000000"
+v2 = "0x80000000"
+custom = """# RISC-V ADDW Test
+# Test 32-bit add with sign extension
+.global _start
+_start:
+    lui a0, 0x80000
+    lui a1, 0x80000
+    addw a2, a0, a1
+    csrw 0x7C0, zero
+"""
+
+[[test]]
+name = "subw"
+title = "SUBW"
+profile = "alu_rr"
+op = "subw"
+rd = "a2"
+rs1 = "a0"
+rs2 = "a1"
+v1 = "10"
+v2 = "3"
+
+[[test]]
+name = "sllw"
+title = "SLLW"
+profile = "alu_rr"
+op = "sllw"
+rd = "a2"
+rs1 = "a0"
+rs2 = "a1"
+v1 = "1"
+v2 = "2"
+
+[[test]]
+name = "srlw"
+title = "SRLW"
+profile = "alu_rr"
+op = "srlw"
+rd = "a2"
+rs1 = "a0"
+rs2 = "a1"
+v1 = "16"
+v2 = "2"
+
+[[test]]
+name = "sraw"
+title = "SRAW"
+profile = "alu_rr"
+op = "sraw"
+rd = "a2"
+rs1 = "a0"
+rs2 = "a1"
+v1 = "-8"
+v2 = "1"
+
+[[test]]
+name = "addiw"
+title = "ADDIW"
+profile = "alu_ri"
+op = "addiw"
+rd = "a1"
+rs1 = "a0"
+v1 = "-1"
+imm = "1"
+
+[[test]]
+name = "slliw"
+title = "SLLIW"
+profile = "alu_ri"
+op = "slliw"
+rd = "a1"
+rs1 = "a0"
+v1 = "1"
+imm = "2"
+
+[[test]]
+name = "srliw"
+title = "SRLIW"
+profile = "alu_ri"
+op = "srliw"
+rd = "a1"
+rs1 = "a0"
+v1 = "16"
+imm = "2"
+
+[[test]]
+name = "sraiw"
+title = "SRAIW"
+profile = "alu_ri"
+op = "sraiw"
+rd = "a1"
+rs1 = "a0"
+v1 = "-8"
+imm = "1"
+
+# --- M-Extension (Multiply/Divide) ---
+
+[[test]]
+name = "mul"
+title = "MUL"
+profile = "alu_rr_addi"
+op = "mul"
+rd = "a0"
+rs1 = "a1"
+rs2 = "a2"
+v1 = "7"
+v2 = "6"
+
+[[test]]
+name = "mulh"
+title = "MULH"
+profile = "mulh_large"
+op = "mulh"
+rd = "a0"
+rs1 = "a1"
+rs2 = "a2"
+v1 = "0x4000000000000000"
+v2 = "4"
+
+[[test]]
+name = "mulhsu"
+title = "MULHSU"
+profile = "mulhsu"
+op = "mulhsu"
+v1 = "-2"
+
+[[test]]
+name = "mulhu"
+title = "MULHU"
+profile = "mulh_large"
+op = "mulhu"
+rd = "a0"
+rs1 = "a1"
+rs2 = "a2"
+v1 = "0x8000000000000000"
+v2 = "2"
+
+[[test]]
+name = "div"
+title = "DIV"
+profile = "alu_rr_addi"
+op = "div"
+rd = "a0"
+rs1 = "a1"
+rs2 = "a2"
+v1 = "20"
+v2 = "6"
+
+[[test]]
+name = "divu"
+title = "DIVU"
+profile = "alu_rr_addi"
+op = "divu"
+rd = "a0"
+rs1 = "a1"
+rs2 = "a2"
+v1 = "20"
+v2 = "6"
+
+[[test]]
+name = "rem"
+title = "REM"
+profile = "alu_rr_addi"
+op = "rem"
+rd = "a0"
+rs1 = "a1"
+rs2 = "a2"
+v1 = "20"
+v2 = "6"
+
+[[test]]
+name = "remu"
+title = "REMU"
+profile = "alu_rr_addi"
+op = "remu"
+rd = "a0"
+rs1 = "a1"
+rs2 = "a2"
+v1 = "20"
+v2 = "6"
+
+# --- M-Extension W-Variants ---
+
+[[test]]
+name = "mulw"
+title = "MULW"
+profile = "alu_rr_addi"
+op = "mulw"
+rd = "a0"
+rs1 = "a1"
+rs2 = "a2"
+v1 = "7"
+v2 = "6"
+
+[[test]]
+name = "divw"
+title = "DIVW"
+profile = "alu_rr_addi"
+op = "divw"
+rd = "a0"
+rs1 = "a1"
+rs2 = "a2"
+v1 = "20"
+v2 = "6"
+
+[[test]]
+name = "divuw"
+title = "DIVUW"
+profile = "alu_rr_addi"
+op = "divuw"
+rd = "a0"
+rs1 = "a1"
+rs2 = "a2"
+v1 = "20"
+v2 = "6"
+
+[[test]]
+name = "remw"
+title = "REMW"
+profile = "alu_rr_addi"
+op = "remw"
+rd = "a0"
+rs1 = "a1"
+rs2 = "a2"
+v1 = "20"
+v2 = "6"
+
+[[test]]
+name = "remuw"
+title = "REMUW"
+profile = "alu_rr_addi"
+op = "remuw"
+rd = "a0"
+rs1 = "a1"
+rs2 = "a2"
+v1 = "20"
+v2 = "6"
+
+# --- Load Instructions ---
+
+[[test]]
+name = "lb"
+title = "LB"
+comment = "Load Byte Signed"
+profile = "load_signed"
+op = "lb"
+store_op = "sb"
+store_val = "0xFF"
+
+[[test]]
+name = "lbu"
+title = "LBU"
+comment = "Load Byte Unsigned"
+profile = "load_signed"
+op = "lbu"
+store_op = "sb"
+store_val = "0xFF"
+
+[[test]]
+name = "lh"
+title = "LH"
+comment = "Load Halfword Signed"
+profile = "load_signed"
+op = "lh"
+store_op = "sh"
+store_val = "0xFFFF"
+
+[[test]]
+name = "lhu"
+title = "LHU"
+comment = "Load Halfword Unsigned"
+profile = "load_signed"
+op = "lhu"
+store_op = "sh"
+store_val = "0xFFFF"
+
+[[test]]
+name = "lw"
+title = "LW"
+comment = "Load Word"
+profile = "load_signed"
+op = "lw"
+store_op = "sw"
+store_val = "0x12345678"
+
+[[test]]
+name = "lwu"
+title = "LWU"
+comment = "Load Word Unsigned"
+profile = "load_signed"
+op = "lwu"
+store_op = "sw"
+store_val = "0xFFFFFFFF"
+
+[[test]]
+name = "ld"
+title = "LD"
+comment = "Load Doubleword"
+profile = "load_signed"
+op = "ld"
+store_op = "sd"
+store_val = "0x123456789ABCDEF0"
+
+# --- Store Instructions ---
+
+[[test]]
+name = "sb"
+title = "SB"
+comment = "Store Byte"
+profile = "store_verify"
+op = "sb"
+load_op = "lb"
+store_val = "0x42"
+
+[[test]]
+name = "sh"
+title = "SH"
+comment = "Store Halfword"
+profile = "store_verify"
+op = "sh"
+load_op = "lh"
+store_val = "0x1234"
+
+[[test]]
+name = "sw"
+title = "SW"
+comment = "Store Word"
+profile = "store_verify"
+op = "sw"
+load_op = "lw"
+store_val = "0xDEADBEEF"
+
+[[test]]
+name = "sd"
+title = "SD"
+comment = "Store Doubleword"
+profile = "store_verify"
+op = "sd"
+load_op = "ld"
+store_val = "0xDEADBEEFCAFE"
+
+# --- Branch Instructions ---
+
+[[test]]
+name = "beq"
+title = "BEQ"
+profile = "branch_taken_simple"
+op = "beq"
+v1 = "1"
+v2 = "1"
+
+[[test]]
+name = "bne"
+title = "BNE"
+profile = "branch_taken_simple"
+op = "bne"
+v1 = "1"
+v2 = "2"
+
+[[test]]
+name = "blt"
+title = "BLT"
+comment = "branch if less than, signed"
+profile = "branch_taken"
+op = "blt"
+v1 = "-5"
+v2 = "10"
+
+[[test]]
+name = "bge"
+title = "BGE"
+comment = "branch if greater or equal, signed"
+profile = "branch_taken"
+op = "bge"
+v1 = "10"
+v2 = "-5"
+
+[[test]]
+name = "bltu"
+title = "BLTU"
+comment = "branch if less than, unsigned"
+profile = "branch_taken"
+op = "bltu"
+v1 = "5"
+v2 = "10"
+
+[[test]]
+name = "bgeu"
+title = "BGEU"
+comment = "branch if greater or equal, unsigned"
+profile = "branch_taken"
+op = "bgeu"
+v1 = "10"
+v2 = "5"
+
+# --- Jump Instructions ---
+
+[[test]]
+name = "jal"
+title = "JAL"
+custom = """# RISC-V JAL Test
+.global _start
+_start:
+    jal x1, target
+    li a0, 1
+target:
+    li a0, 42
+    csrw 0x7C0, zero
+"""
+
+[[test]]
+name = "jalr"
+title = "JALR"
+custom = """# RISC-V JALR Test
+.global _start
+_start:
+    la t0, target
+    jalr x1, t0, 0
+    li a0, 1
+target:
+    li a0, 42
+    csrw 0x7C0, zero
+"""
+
+[[test]]
+name = "jal_link"
+title = "JAL Link Value"
+custom = """# JAL link register verification: rd = PC+4
+.global _start
+_start:
+    jal x1, target      # x1 = addr of next insn (the li a0,1)
+    li a0, 1            # skipped — but its ADDRESS is what x1 should hold
+target:
+    auipc x2, 0         # x2 = addr of this auipc = target
+    addi x2, x2, -4     # x2 = target-4 = addr of "li a0,1"
+    sub a0, x1, x2      # a0 = x1 - x2 (should be 0 if link correct)
+    csrw 0x7C0, zero
+"""
+
+[[test]]
+name = "jal_backward"
+title = "JAL Backward Jump"
+custom = """# JAL backward jump + link
+.global _start
+_start:
+    j forward
+back_target:
+    li a0, 42
+    csrw 0x7C0, zero
+forward:
+    jal x1, back_target  # backward jump, x1 = addr of next insn
+    li a0, 1             # skipped
+"""
+
+[[test]]
+name = "jalr_link"
+title = "JALR Link Value"
+custom = """# JALR link register verification: rd = PC+4
+.global _start
+_start:
+    la t0, target
+    jalr x1, t0, 0      # x1 = addr of next insn (the li a0,1)
+    li a0, 1             # skipped
+target:
+    auipc x2, 0          # x2 = addr of this auipc = target
+    addi x2, x2, -4      # x2 = target-4 = addr of "li a0,1"
+    sub a0, x1, x2       # a0 = x1 - x2 (should be 0 if link correct)
+    csrw 0x7C0, zero
+"""
+
+[[test]]
+name = "jalr_offset"
+title = "JALR with Offset"
+custom = """# JALR with non-zero immediate offset
+.global _start
+_start:
+    la t0, base
+    jalr x0, t0, 8       # jump to base+8, discard link
+    li a0, 1              # skipped
+base:
+    li a0, 2              # +0: skipped
+    li a0, 3              # +4: skipped
+    li a0, 42             # +8: land here
+    csrw 0x7C0, zero
+"""
+
+[[test]]
+name = "jal_call_ret"
+title = "JAL Call/Return Pattern"
+custom = """# JAL call + JALR return pattern
+.global _start
+_start:
+    li a0, 0
+    jal ra, func          # call: ra = return addr
+    # after return, a0 should be 42
+    csrw 0x7C0, zero
+
+func:
+    li a0, 42
+    jalr x0, ra, 0        # return via ra
+"""
+
+[[test]]
+name = "branch_chain"
+title = "Branch Chain (multi-taken)"
+custom = """# Multiple taken branches in sequence — mimics FPGA test pattern
+.global _start
+_start:
+    li t1, 42
+    li t2, 42
+    beq t1, t2, .L1       # taken
+    li a0, 1
+.L1:
+    li t1, 10
+    li t2, 20
+    bne t1, t2, .L2       # taken
+    li a0, 2
+.L2:
+    li t1, 5
+    li t2, 10
+    blt t1, t2, .L3       # taken
+    li a0, 3
+.L3:
+    li t1, 10
+    li t2, 5
+    bge t1, t2, .L4       # taken
+    li a0, 4
+.L4:
+    li t1, 5
+    li t2, 10
+    bltu t1, t2, .L5      # taken
+    li a0, 5
+.L5:
+    li t1, 10
+    li t2, 5
+    bgeu t1, t2, .L6      # taken
+    li a0, 6
+.L6:
+    li a0, 42              # all branches taken correctly
+    csrw 0x7C0, zero
+"""
+
+[[test]]
+name = "jal_after_alu"
+title = "JAL After Straight-line ALU"
+custom = """# JAL with straight-line code before it — like FPGA test boot sequence
+.global _start
+_start:
+    li t1, 100
+    li t2, 200
+    add t3, t1, t2         # warm up pipeline with ALU ops
+    li t4, 42
+    li t5, 42
+    jal x1, target         # JAL after several instructions
+    li a0, 1               # skipped
+target:
+    auipc x2, 0
+    addi x2, x2, -4
+    sub a0, x1, x2         # a0 = 0 if link correct
+    csrw 0x7C0, zero
+"""
+
+[[test]]
+name = "fpga_branch_sim"
+title = "FPGA Branch Test in Sim"
+custom = """# Sim version of FPGA batch 2 — exact same instruction sequence
+# Tests all 6 branch types + JAL + JALR (24 tests)
+# Uses a0 as test counter, ends with csrw halt
+.global _start
+_start:
+    # Preamble (same as FPGA minus GPIO writes)
+    li    s1, 0              # placeholder for GPIO base (unused in sim)
+
+    # === BEQ tests (1-3) ===
+    li    a0, 1
+    li    t1, 42
+    li    t2, 42
+    beq   t1, t2, .t1p
+    j     .fail
+.t1p:
+    li    a0, 2
+    li    t1, 42
+    li    t2, 99
+    beq   t1, t2, .fail
+    li    a0, 3
+    li    t1, 0
+    li    t2, 0
+    beq   t1, t2, .t3p
+    j     .fail
+.t3p:
+
+    # === BNE tests (4-6) ===
+    li    a0, 4
+    li    t1, 10
+    li    t2, 20
+    bne   t1, t2, .t4p
+    j     .fail
+.t4p:
+    li    a0, 5
+    li    t1, 55
+    li    t2, 55
+    bne   t1, t2, .fail
+    li    a0, 6
+    li    t1, -1
+    li    t2, 1
+    bne   t1, t2, .t6p
+    j     .fail
+.t6p:
+
+    # === BLT tests (7-9) ===
+    li    a0, 7
+    li    t1, 5
+    li    t2, 10
+    blt   t1, t2, .t7p
+    j     .fail
+.t7p:
+    li    a0, 8
+    li    t1, 10
+    li    t2, 5
+    blt   t1, t2, .fail
+    li    a0, 9
+    li    t1, -1
+    li    t2, 1
+    blt   t1, t2, .t9p
+    j     .fail
+.t9p:
+
+    # === BGE tests (10-12) ===
+    li    a0, 10
+    li    t1, 10
+    li    t2, 5
+    bge   t1, t2, .t10p
+    j     .fail
+.t10p:
+    li    a0, 11
+    li    t1, 7
+    li    t2, 7
+    bge   t1, t2, .t11p
+    j     .fail
+.t11p:
+    li    a0, 12
+    li    t1, -1
+    li    t2, 1
+    bge   t1, t2, .fail
+
+    # === BLTU tests (13-15) ===
+    li    a0, 13
+    li    t1, 5
+    li    t2, 10
+    bltu  t1, t2, .t13p
+    j     .fail
+.t13p:
+    li    a0, 14
+    li    t1, 10
+    li    t2, 5
+    bltu  t1, t2, .fail
+    li    a0, 15
+    li    t1, -1
+    li    t2, 1
+    bltu  t1, t2, .fail
+
+    # === BGEU tests (16-18) ===
+    li    a0, 16
+    li    t1, 10
+    li    t2, 5
+    bgeu  t1, t2, .t16p
+    j     .fail
+.t16p:
+    li    a0, 17
+    li    t1, 99
+    li    t2, 99
+    bgeu  t1, t2, .t17p
+    j     .fail
+.t17p:
+    li    a0, 18
+    li    t1, -1
+    li    t2, 1
+    bgeu  t1, t2, .t18p
+    j     .fail
+.t18p:
+
+    # === JAL tests (19-21) ===
+    li    a0, 19
+    jal   t3, .t19tgt
+    j     .fail
+.t19tgt:
+    auipc t4, 0
+    addi  t4, t4, -4
+    bne   t3, t4, .fail
+
+    li    a0, 20
+    j     .t20skip
+.t20back:
+    j     .t20done
+.t20skip:
+    jal   zero, .t20back
+    j     .fail
+.t20done:
+
+    li    a0, 21
+    auipc t5, 0
+    jal   t3, .t21tgt
+    j     .fail
+.t21tgt:
+    addi  t5, t5, 8
+    bne   t3, t5, .fail
+
+    # === JALR tests (22-24) ===
+    li    a0, 22
+    la    t1, .t22tgt
+    jalr  t3, t1, 0
+    j     .fail
+.t22tgt:
+    auipc t4, 0
+    addi  t4, t4, -4
+    bne   t3, t4, .fail
+
+    li    a0, 23
+    la    t1, .t23base
+    jalr  zero, t1, 8
+    j     .fail
+.t23base:
+    j     .fail
+    j     .fail
+    nop
+
+    li    a0, 24
+    la    t1, .t24func
+    jalr  ra, t1, 0
+    li    t4, 0xBEEF
+    bne   s2, t4, .fail
+
+    # ALL PASS
+    li    a0, 42
+    csrw  0x7C0, zero
+
+.t24func:
+    li    s2, 0xBEEF
+    jalr  zero, ra, 0
+
+.fail:
+    csrw  0x7C0, zero
+"""
+
+[[test]]
+name = "beq_jal_mix"
+title = "BEQ then JAL Sequence"
+custom = """# Taken branch followed by JAL with link check — FPGA batch 2 pattern
+.global _start
+_start:
+    li t1, 42
+    li t2, 42
+    beq t1, t2, .Lb        # taken branch
+    li a0, 99
+.Lb:
+    li t1, 10
+    li t2, 20
+    bne t1, t2, .Lc        # another taken branch
+    li a0, 99
+.Lc:
+    jal x1, .Ljt           # JAL with link
+    li a0, 1               # skipped
+.Ljt:
+    auipc x2, 0
+    addi x2, x2, -4
+    sub a0, x1, x2          # a0 = 0 if link correct
+    csrw 0x7C0, zero
+"""
+
+# --- Upper Immediates ---
+
+[[test]]
+name = "lui"
+title = "LUI"
+profile = "upper_imm"
+op = "lui"
+imm = "0xDEADB"
+
+[[test]]
+name = "auipc"
+title = "AUIPC"
+profile = "upper_imm"
+op = "auipc"
+imm = "0x1"
+
+# --- AMO Instructions ---
+
+[[test]]
+name = "amoadd"
+title = "AMOADD"
+profile = "amo"
+op = "amoadd"
+v1 = "10"
+
+[[test]]
+name = "amoswap"
+title = "AMOSWAP"
+profile = "amo"
+op = "amoswap"
+v1 = "42"
+
+[[test]]
+name = "amoswap_neg"
+title = "AMOSWAP.W sign-extend negative"
+comment = "AMO.W must sign-extend bits[63:32] of old memory value into rd"
+custom = """# RISC-V AMOSWAP.W sign-extension test
+# Store -5 (0xFFFF_FFFB) as a word, then AMOSWAP.W to read it back.
+# rd must be sign-extended: 0xFFFF_FFFF_FFFF_FFFB
+.global _start
+_start:
+    la t0, data
+    li t1, -5
+    sw t1, 0(t0)
+    li a1, 42
+    amoswap.w a0, a1, (t0)
+    csrw 0x7C0, zero
+
+.align 2
+data:
+    .word 0
+"""
+
+[[test]]
+name = "amoand"
+title = "AMOAND"
+profile = "amo"
+op = "amoand"
+v1 = "0x04"
+
+[[test]]
+name = "amoor"
+title = "AMOOR"
+profile = "amo"
+op = "amoor"
+v1 = "0x0F"
+
+[[test]]
+name = "amoxor"
+title = "AMOXOR"
+profile = "amo"
+op = "amoxor"
+v1 = "0x0F"
+
+[[test]]
+name = "amomin"
+title = "AMOMIN"
+comment = "signed minimum"
+profile = "amo"
+op = "amomin"
+v1 = "5"
+
+[[test]]
+name = "amomax"
+title = "AMOMAX"
+comment = "signed maximum"
+profile = "amo"
+op = "amomax"
+v1 = "10"
+
+[[test]]
+name = "amominu"
+title = "AMOMINU"
+comment = "unsigned minimum"
+profile = "amo"
+op = "amominu"
+v1 = "5"
+
+[[test]]
+name = "amomaxu"
+title = "AMOMAXU"
+comment = "unsigned maximum"
+profile = "amo"
+op = "amomaxu"
+v1 = "10"
+
+# --- AMO.D (Doubleword Atomics) ---
+
+[[test]]
+name = "amoadd_d"
+title = "AMOADD.D"
+profile = "amo_d"
+op = "amoadd"
+v1 = "0x100000000"
+v2 = "10"
+
+[[test]]
+name = "amoswap_d"
+title = "AMOSWAP.D"
+profile = "amo_d"
+op = "amoswap"
+v1 = "0x100000000"
+v2 = "0x200000000"
+
+[[test]]
+name = "amoand_d"
+title = "AMOAND.D"
+profile = "amo_d"
+op = "amoand"
+v1 = "0x1FF"
+v2 = "0x0F0"
+
+[[test]]
+name = "amoor_d"
+title = "AMOOR.D"
+profile = "amo_d"
+op = "amoor"
+v1 = "0xF0"
+v2 = "0x0F"
+
+[[test]]
+name = "amoxor_d"
+title = "AMOXOR.D"
+profile = "amo_d"
+op = "amoxor"
+v1 = "0xFF"
+v2 = "0x0F"
+
+[[test]]
+name = "amomin_d"
+title = "AMOMIN.D"
+comment = "signed minimum, 64-bit"
+profile = "amo_d"
+op = "amomin"
+v1 = "0x100000000"
+v2 = "-5"
+
+[[test]]
+name = "amomax_d"
+title = "AMOMAX.D"
+comment = "signed maximum, 64-bit"
+profile = "amo_d"
+op = "amomax"
+v1 = "-1"
+v2 = "10"
+
+[[test]]
+name = "amominu_d"
+title = "AMOMINU.D"
+comment = "unsigned minimum, 64-bit"
+profile = "amo_d"
+op = "amominu"
+v1 = "0x100000000"
+v2 = "5"
+
+[[test]]
+name = "amomaxu_d"
+title = "AMOMAXU.D"
+comment = "unsigned maximum, 64-bit"
+profile = "amo_d"
+op = "amomaxu"
+v1 = "5"
+v2 = "0x100000000"
+
+# --- Division Edge Cases ---
+
+[[test]]
+name = "div_zero"
+title = "DIV by zero"
+comment = "div by zero -> -1 (all ones)"
+profile = "div_edge"
+op = "div"
+v1 = "7"
+v2 = "0"
+
+[[test]]
+name = "divu_zero"
+title = "DIVU by zero"
+comment = "divu by zero -> 0xFFFFFFFFFFFFFFFF"
+profile = "div_edge"
+op = "divu"
+v1 = "7"
+v2 = "0"
+
+[[test]]
+name = "div_overflow"
+title = "DIV overflow"
+comment = "div MIN_SIGNED / -1 -> MIN_SIGNED"
+profile = "div_edge"
+op = "div"
+v1 = "-9223372036854775808"
+v2 = "-1"
+custom = """# RISC-V DIV overflow Test
+# div MIN_SIGNED / -1 -> MIN_SIGNED (signed overflow)
+.global _start
+_start:
+    li a1, 1
+    slli a1, a1, 63
+    li a2, -1
+    div a0, a1, a2
+    csrw 0x7C0, zero
+"""
+
+[[test]]
+name = "rem_zero"
+title = "REM by zero"
+comment = "rem by zero -> dividend"
+profile = "div_edge"
+op = "rem"
+v1 = "7"
+v2 = "0"
+
+[[test]]
+name = "divw_zero"
+title = "DIVW by zero"
+comment = "divw by zero -> -1"
+profile = "div_edge"
+op = "divw"
+v1 = "7"
+v2 = "0"
+
+[[test]]
+name = "remw_zero"
+title = "REMW by zero"
+comment = "remw by zero -> dividend"
+profile = "div_edge"
+op = "remw"
+v1 = "13"
+v2 = "0"
+
+# --- W-Variant Sign Extension Edge Cases ---
+
+[[test]]
+name = "addw_sext"
+title = "ADDW sign-extend"
+comment = "addw overflow into bit 31, verify sign-ext to 64-bit"
+profile = "w_sext"
+op = "addw"
+v1 = "0x7FFFFFFF"
+v2 = "1"
+
+[[test]]
+name = "sllw_sext"
+title = "SLLW sign-extend"
+comment = "sllw shifts 1 into bit 31, verify negative sign-ext"
+profile = "w_sext"
+op = "sllw"
+v1 = "1"
+v2 = "31"
+
+[[test]]
+name = "subw_sext"
+title = "SUBW sign-extend"
+comment = "subw producing negative 32-bit result"
+profile = "w_sext"
+op = "subw"
+v1 = "0"
+v2 = "1"

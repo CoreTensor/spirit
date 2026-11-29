@@ -1,0 +1,612 @@
+# SPDX-FileCopyrightText: 2026 CoreTensor Inc.
+# SPDX-License-Identifier: CERN-OHL-S-2.0
+#
+# RV64IMA M-mode MCU ISA Data — Single Source of Truth
+#
+# Generated files (by tools/gen_spirit_decode.py):
+#   rtl/spirit_isa_pkg.vhd  — constants, enums, functions
+#   rtl/decode.vhd        — combinational decoder
+#   rtl/immgen.vhd        — immediate generator
+
+# =============================================================================
+# Opcode Encodings (7-bit, instr[6:0])
+# =============================================================================
+[opcodes]
+LOAD      = "0000011"
+STORE     = "0100011"
+BRANCH    = "1100011"
+JALR      = "1100111"
+JAL       = "1101111"
+OP_IMM    = "0010011"
+OP        = "0110011"
+LUI       = "0110111"
+AUIPC     = "0010111"
+SYSTEM    = "1110011"
+FENCE     = "0001111"
+OP_IMM_32 = "0011011"
+OP_32     = "0111011"
+AMO       = "0101111"
+
+# =============================================================================
+# Funct3 Encodings
+# =============================================================================
+[funct3]
+ADD_SUB  = "000"
+SLL      = "001"
+SLT      = "010"
+SLTU     = "011"
+XOR      = "100"
+SRL_SRA  = "101"
+OR       = "110"
+AND      = "111"
+
+# Branch funct3
+BEQ      = "000"
+BNE      = "001"
+BLT      = "100"
+BGE      = "101"
+BLTU     = "110"
+BGEU     = "111"
+
+# Load/Store funct3
+LB_SB    = "000"
+LH_SH   = "001"
+LW_SW   = "010"
+LD_SD    = "011"
+LBU      = "100"
+LHU      = "101"
+LWU      = "110"
+
+# CSR funct3
+CSRRW    = "001"
+CSRRS    = "010"
+CSRRC    = "011"
+CSRRWI   = "101"
+CSRRSI   = "110"
+CSRRCI   = "111"
+
+# =============================================================================
+# Funct7 Encodings
+# =============================================================================
+[funct7]
+ADD = "0000000"
+SUB = "0100000"
+SRA = "0100000"
+M   = "0000001"
+
+# =============================================================================
+# Funct5 Encodings (AMO, instr[31:27])
+# =============================================================================
+[funct5]
+LR      = "00010"
+SC      = "00011"
+AMOSWAP = "00001"
+AMOADD  = "00000"
+AMOAND  = "01100"
+AMOOR   = "01000"
+AMOXOR  = "00100"
+AMOMIN  = "10000"
+AMOMAX  = "10100"
+AMOMINU = "11000"
+AMOMAXU = "11100"
+
+# =============================================================================
+# Immediate Formats (opcode -> I/S/B/U/J)
+# =============================================================================
+[imm_formats]
+OP_IMM    = "I"
+OP_IMM_32 = "I"
+LOAD      = "I"
+JALR      = "I"
+STORE     = "S"
+BRANCH    = "B"
+LUI       = "U"
+AUIPC     = "U"
+JAL       = "J"
+
+# =============================================================================
+# Enum Definitions (ordered — position determines VHDL enum value)
+# =============================================================================
+[enums]
+alu_op = [
+    "ALU_NOP",
+    "ALU_ADD", "ALU_SUB",
+    "ALU_AND", "ALU_OR", "ALU_XOR",
+    "ALU_SLT", "ALU_SLTU",
+    "ALU_SLL", "ALU_SRL", "ALU_SRA",
+    "ALU_ADDW", "ALU_SUBW", "ALU_SLLW", "ALU_SRLW", "ALU_SRAW",
+    "ALU_MUL", "ALU_MULH", "ALU_MULHSU", "ALU_MULHU",
+    "ALU_DIV", "ALU_DIVU", "ALU_REM", "ALU_REMU",
+    "ALU_MULW", "ALU_DIVW", "ALU_DIVUW", "ALU_REMW", "ALU_REMUW",
+    "ALU_LUI", "ALU_AUIPC",
+    "ALU_JAL", "ALU_JALR",
+    "ALU_CSR",
+    "ALU_ECALL", "ALU_EBREAK",
+    "ALU_FENCE", "ALU_FENCE_I",
+]
+amo_op = [
+    "AMO_NONE", "AMO_LR", "AMO_SC", "AMO_SWAP", "AMO_ADD",
+    "AMO_AND", "AMO_OR", "AMO_XOR", "AMO_MIN", "AMO_MAX",
+    "AMO_MINU", "AMO_MAXU",
+]
+
+# =============================================================================
+# Profiles — Reusable field bundles
+# =============================================================================
+[profile.alu_reg]
+opcode = "OP"
+reg_write = true
+
+[profile.alu_imm]
+opcode = "OP_IMM"
+reg_write = true
+
+[profile.alu_reg_32]
+opcode = "OP_32"
+reg_write = true
+
+[profile.alu_imm_32]
+opcode = "OP_IMM_32"
+reg_write = true
+
+[profile.m_ext]
+opcode = "OP"
+funct7 = "M"
+reg_write = true
+
+[profile.m_ext_32]
+opcode = "OP_32"
+funct7 = "M"
+reg_write = true
+
+[profile.load]
+opcode = "LOAD"
+reg_write = true
+mem_read = true
+
+[profile.store]
+opcode = "STORE"
+mem_write = true
+
+[profile.branch]
+opcode = "BRANCH"
+branch = true
+alu_op = "ALU_SUB"
+
+[profile.amo_std]
+opcode = "AMO"
+reg_write = true
+mem_read = true
+mem_write = true
+
+# =============================================================================
+# Explicit Instruction Entries (unique/special instructions)
+# =============================================================================
+
+# --- Upper Immediates ---
+[[instr]]
+mnemonic = "LUI"
+extension = "RV64I"
+difftest = "lui"
+opcode = "LUI"
+reg_write = true
+alu_op = "ALU_LUI"
+
+[[instr]]
+mnemonic = "AUIPC"
+extension = "RV64I"
+difftest = "auipc"
+opcode = "AUIPC"
+reg_write = true
+alu_op = "ALU_AUIPC"
+
+# --- Jumps ---
+[[instr]]
+mnemonic = "JAL"
+extension = "RV64I"
+difftest = "jal"
+opcode = "JAL"
+reg_write = true
+jump = true
+alu_op = "ALU_JAL"
+
+[[instr]]
+mnemonic = "JALR"
+extension = "RV64I"
+difftest = "jalr"
+opcode = "JALR"
+reg_write = true
+jump = true
+is_jalr = true
+alu_op = "ALU_JALR"
+
+# --- SUB (differs from ADD by funct7) ---
+[[instr]]
+mnemonic = "SUB"
+extension = "RV64I"
+difftest = "sub"
+profile = "alu_reg"
+funct3 = "ADD_SUB"
+funct7 = "SUB"
+alu_op = "ALU_SUB"
+
+# --- SRA/SRAI (differ from SRL/SRLI by funct7/bit30) ---
+[[instr]]
+mnemonic = "SRA"
+extension = "RV64I"
+difftest = "sra"
+profile = "alu_reg"
+funct3 = "SRL_SRA"
+funct7 = "SRA"
+alu_op = "ALU_SRA"
+
+[[instr]]
+mnemonic = "SRAI"
+extension = "RV64I"
+difftest = "srai"
+profile = "alu_imm"
+funct3 = "SRL_SRA"
+bit30 = "1"
+alu_op = "ALU_SRA"
+
+# --- W-variant base ALU (OP_32 / OP_IMM_32) ---
+[[instr]]
+mnemonic = "ADDW"
+extension = "RV64I"
+difftest = "addw"
+profile = "alu_reg_32"
+funct3 = "ADD_SUB"
+funct7 = "ADD"
+alu_op = "ALU_ADDW"
+
+[[instr]]
+mnemonic = "SUBW"
+extension = "RV64I"
+difftest = "subw"
+profile = "alu_reg_32"
+funct3 = "ADD_SUB"
+funct7 = "SUB"
+alu_op = "ALU_SUBW"
+
+[[instr]]
+mnemonic = "SLLW"
+extension = "RV64I"
+difftest = "sllw"
+profile = "alu_reg_32"
+funct3 = "SLL"
+alu_op = "ALU_SLLW"
+
+[[instr]]
+mnemonic = "SRLW"
+extension = "RV64I"
+difftest = "srlw"
+profile = "alu_reg_32"
+funct3 = "SRL_SRA"
+funct7 = "ADD"
+alu_op = "ALU_SRLW"
+
+[[instr]]
+mnemonic = "SRAW"
+extension = "RV64I"
+difftest = "sraw"
+profile = "alu_reg_32"
+funct3 = "SRL_SRA"
+funct7 = "SRA"
+alu_op = "ALU_SRAW"
+
+[[instr]]
+mnemonic = "ADDIW"
+extension = "RV64I"
+difftest = "addiw"
+profile = "alu_imm_32"
+funct3 = "ADD_SUB"
+alu_op = "ALU_ADDW"
+
+[[instr]]
+mnemonic = "SLLIW"
+extension = "RV64I"
+difftest = "slliw"
+profile = "alu_imm_32"
+funct3 = "SLL"
+alu_op = "ALU_SLLW"
+
+[[instr]]
+mnemonic = "SRLIW"
+extension = "RV64I"
+difftest = "srliw"
+profile = "alu_imm_32"
+funct3 = "SRL_SRA"
+bit30 = "0"
+alu_op = "ALU_SRLW"
+
+[[instr]]
+mnemonic = "SRAIW"
+extension = "RV64I"
+difftest = "sraiw"
+profile = "alu_imm_32"
+funct3 = "SRL_SRA"
+bit30 = "1"
+alu_op = "ALU_SRAW"
+
+# --- LR/SC (special AMO with custom mem_size encoding) ---
+[[instr]]
+mnemonic = "LR.W"
+extension = "SPIRITA"
+difftest = "lr_sc_w"
+opcode = "AMO"
+funct5 = "LR"
+funct3 = "010"
+reg_write = true
+mem_read = true
+amo_op = "AMO_LR"
+mem_size = "100"
+
+[[instr]]
+mnemonic = "LR.D"
+extension = "SPIRITA"
+difftest = "lr_sc_d"
+opcode = "AMO"
+funct5 = "LR"
+funct3 = "011"
+reg_write = true
+mem_read = true
+amo_op = "AMO_LR"
+mem_size = "110"
+
+[[instr]]
+mnemonic = "SC.W"
+extension = "SPIRITA"
+difftest = "lr_sc_w"
+opcode = "AMO"
+funct5 = "SC"
+funct3 = "010"
+reg_write = true
+mem_read = true
+mem_write = true
+amo_op = "AMO_SC"
+mem_size = "101"
+
+[[instr]]
+mnemonic = "SC.D"
+extension = "SPIRITA"
+difftest = "lr_sc_d"
+opcode = "AMO"
+funct5 = "SC"
+funct3 = "011"
+reg_write = true
+mem_read = true
+mem_write = true
+amo_op = "AMO_SC"
+mem_size = "111"
+
+# --- SYSTEM (funct3=000 special instructions) ---
+# M-mode only: no SRET, no SFENCE.VMA
+[[instr]]
+mnemonic = "ECALL"
+extension = "RV64I"
+difftest = "ecall"
+opcode = "SYSTEM"
+system_match = "imm12:000"
+alu_op = "ALU_ECALL"
+ecall = true
+
+[[instr]]
+mnemonic = "EBREAK"
+extension = "RV64I"
+difftest = "ebreak"
+opcode = "SYSTEM"
+system_match = "imm12:001"
+alu_op = "ALU_EBREAK"
+ebreak = true
+
+[[instr]]
+mnemonic = "WFI"
+extension = "priv"
+difftest = "wfi"
+opcode = "SYSTEM"
+system_match = "imm12:105"
+wfi = true
+
+[[instr]]
+mnemonic = "MRET"
+extension = "priv"
+difftest = "mret"
+opcode = "SYSTEM"
+system_match = "imm12:302"
+mret = true
+
+# --- CSR instructions ---
+[[instr]]
+mnemonic = "CSRRW"
+extension = "Zicsr"
+difftest = "csrrw"
+opcode = "SYSTEM"
+funct3 = "CSRRW"
+reg_write = true
+alu_op = "ALU_CSR"
+csr = true
+
+[[instr]]
+mnemonic = "CSRRS"
+extension = "Zicsr"
+difftest = "csrrs"
+opcode = "SYSTEM"
+funct3 = "CSRRS"
+reg_write = true
+alu_op = "ALU_CSR"
+csr = true
+
+[[instr]]
+mnemonic = "CSRRC"
+extension = "Zicsr"
+difftest = "csrrc"
+opcode = "SYSTEM"
+funct3 = "CSRRC"
+reg_write = true
+alu_op = "ALU_CSR"
+csr = true
+
+[[instr]]
+mnemonic = "CSRRWI"
+extension = "Zicsr"
+difftest = "csrrwi"
+opcode = "SYSTEM"
+funct3 = "CSRRWI"
+reg_write = true
+alu_op = "ALU_CSR"
+csr = true
+csr_imm_flag = true
+
+[[instr]]
+mnemonic = "CSRRSI"
+extension = "Zicsr"
+difftest = "csrrsi"
+opcode = "SYSTEM"
+funct3 = "CSRRSI"
+reg_write = true
+alu_op = "ALU_CSR"
+csr = true
+csr_imm_flag = true
+
+[[instr]]
+mnemonic = "CSRRCI"
+extension = "Zicsr"
+difftest = "csrrci"
+opcode = "SYSTEM"
+funct3 = "CSRRCI"
+reg_write = true
+alu_op = "ALU_CSR"
+csr = true
+csr_imm_flag = true
+
+# --- FENCE ---
+[[instr]]
+mnemonic = "FENCE"
+extension = "RV64I"
+difftest = "fence"
+opcode = "FENCE"
+funct3 = "000"
+alu_op = "ALU_FENCE"
+fence = true
+
+[[instr]]
+mnemonic = "FENCE.I"
+extension = "Zifencei"
+difftest = "fence_i"
+opcode = "FENCE"
+funct3 = "001"
+alu_op = "ALU_FENCE_I"
+fence_i = true
+
+# =============================================================================
+# Expansion Blocks — Parametric instruction generation
+# =============================================================================
+
+# --- Base ALU: register + immediate forms ---
+[[expand]]
+var = "OP"
+values    = ["ADD",     "SLL",     "SLT",     "SLTU",     "XOR",     "SRL",     "OR",     "AND"]
+funct3s   = ["ADD_SUB", "SLL",     "SLT",     "SLTU",     "XOR",     "SRL_SRA", "OR",     "AND"]
+alu_ops   = ["ALU_ADD", "ALU_SLL", "ALU_SLT", "ALU_SLTU", "ALU_XOR", "ALU_SRL", "ALU_OR", "ALU_AND"]
+
+  [[expand.instr]]
+  mnemonic = "{OP}"
+  extension = "RV64I"
+  difftest_lower = true
+  profile = "alu_reg"
+  funct7 = "ADD"
+
+  [[expand.instr]]
+  mnemonic = "{OP}I"
+  extension = "RV64I"
+  difftest_lower = true
+  profile = "alu_imm"
+
+# --- M-extension (SPIRITM) ---
+[[expand]]
+var = "OP"
+values    = ["MUL",     "MULH",     "MULHSU",     "MULHU",     "DIV",     "DIVU",     "REM",     "REMU"]
+funct3s   = ["000",     "001",      "010",         "011",       "100",     "101",       "110",     "111"]
+alu_ops   = ["ALU_MUL", "ALU_MULH", "ALU_MULHSU", "ALU_MULHU", "ALU_DIV", "ALU_DIVU", "ALU_REM", "ALU_REMU"]
+
+  [[expand.instr]]
+  mnemonic = "{OP}"
+  extension = "SPIRITM"
+  difftest_lower = true
+  profile = "m_ext"
+
+# --- M-extension W-variants (SPIRITM) ---
+[[expand]]
+var = "OP"
+values    = ["MULW",     "DIVW",     "DIVUW",     "REMW",     "REMUW"]
+funct3s   = ["000",      "100",      "101",        "110",      "111"]
+alu_ops   = ["ALU_MULW", "ALU_DIVW", "ALU_DIVUW", "ALU_REMW", "ALU_REMUW"]
+
+  [[expand.instr]]
+  mnemonic = "{OP}"
+  extension = "SPIRITM"
+  difftest_lower = true
+  profile = "m_ext_32"
+
+# --- Load instructions ---
+[[expand]]
+var = "OP"
+values         = ["LB",  "LH",  "LW",  "LD",  "LBU", "LHU", "LWU"]
+funct3s        = ["000", "001", "010", "011", "100",  "101", "110"]
+mem_sizes      = ["000", "001", "010", "011", "000",  "001", "010"]
+mem_sign_exts  = [true,   true,  true,  true,  false,  false, false]
+
+  [[expand.instr]]
+  mnemonic = "{OP}"
+  extension = "RV64I"
+  difftest_lower = true
+  profile = "load"
+
+# --- Store instructions ---
+[[expand]]
+var = "OP"
+values    = ["SB",  "SH",  "SW",  "SD"]
+funct3s   = ["000", "001", "010", "011"]
+mem_sizes = ["000", "001", "010", "011"]
+
+  [[expand.instr]]
+  mnemonic = "{OP}"
+  extension = "RV64I"
+  difftest_lower = true
+  profile = "store"
+
+# --- Branch instructions ---
+[[expand]]
+var = "OP"
+values  = ["BEQ", "BNE", "BLT", "BGE", "BLTU", "BGEU"]
+funct3s = ["000", "001", "100", "101", "110",   "111"]
+
+  [[expand.instr]]
+  mnemonic = "{OP}"
+  extension = "RV64I"
+  difftest_lower = true
+  profile = "branch"
+
+# --- Standard AMO operations (.W and .D forms) ---
+[[expand]]
+var = "OP"
+values  = ["SWAP",      "ADD",      "XOR",      "AND",      "OR",      "MIN",      "MAX",      "MINU",      "MAXU"]
+funct5s = ["AMOSWAP",   "AMOADD",   "AMOXOR",   "AMOAND",   "AMOOR",   "AMOMIN",   "AMOMAX",   "AMOMINU",   "AMOMAXU"]
+amo_ops = ["AMO_SWAP",  "AMO_ADD",  "AMO_XOR",  "AMO_AND",  "AMO_OR",  "AMO_MIN",  "AMO_MAX",  "AMO_MINU",  "AMO_MAXU"]
+
+  [[expand.instr]]
+  mnemonic = "AMO{OP}.W"
+  extension = "SPIRITA"
+  difftest_prefix = "amo"
+  profile = "amo_std"
+  funct3 = "010"
+  mem_size = "010"
+
+  [[expand.instr]]
+  mnemonic = "AMO{OP}.D"
+  extension = "SPIRITA"
+  difftest_prefix = "amo"
+  difftest_suffix = "_d"
+  profile = "amo_std"
+  funct3 = "011"
+  mem_size = "011"
