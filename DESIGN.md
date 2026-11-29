@@ -81,7 +81,7 @@ paths.
   multiplier busy, divider busy, or AMO FSM active. It freezes every
   pipeline register.
 - `front_stall` = `pipeline_stall`, fetch in progress, a load-use hazard,
-  or the 5-cycle post-reset fill (`pipeline_valid` = 0). It freezes the PC.
+  or the post-reset fill (`pipeline_valid` = 0). It freezes the PC.
 - `flush` (IF/ID) = trap entry, MRET, FENCE.I in EX, a taken branch, or a
   jump. `id_ex_flush` adds the hazard bubble. `ex_mem_flush` (EX/MEM and
   MEM/WB) is trap entry or MRET only.
@@ -148,9 +148,11 @@ opcode, not in the generated decoder.
   bits of the 32x32 product.
 - **Divider** (`div.vhd`): an iterative restoring divider on magnitudes,
   one quotient bit per cycle, with sign correction at the end. It takes 66
-  cycles for 64-bit operations and 34 for W variants. Division by zero and
-  signed overflow are detected at start and give the spec-defined results.
-  The divider does not start while the multiplier is busy.
+  cycles for 64-bit operations and 34 for W variants (start, 64 or 32
+  iterations, DONE); `busy` stalls the pipeline for all but the DONE cycle.
+  Division by zero and signed overflow are detected at start, go straight
+  to DONE and give the spec-defined results. The divider does not start
+  while the multiplier is busy.
 
 ## Memory stage
 
@@ -169,7 +171,9 @@ The decoder accepts the AMO opcode with funct3 `010` (.W) or `011` (.D).
 The address is rs1 + 0, through the ALU with a zero immediate.
 
 - **LR:** a normal load. When it leaves MEM it sets the reservation
-  (`lr_valid`, `lr_addr` = the full address).
+  (`lr_valid`, `lr_addr` = the full address). LR/SC carry special
+  `mem_size` encodings whose low two bits select the wrong access size
+  (see BUGS.md).
 - **SC:** succeeds if the reservation is valid, the address matches exactly,
   and no external invalidation for the same 16-byte block arrives in the
   same cycle. On success the AMO FSM issues the store (state
@@ -200,7 +204,7 @@ The address is rs1 + 0, through the ALU with a zero immediate.
 | `mstatus` | 0x300 | Only MIE (bit 3) and MPIE (bit 7) are stored; all other bits read 0 |
 | `misa` | 0x301 | Constant, writes ignored |
 | `mie` | 0x304 | Full 64-bit register; bits 3, 7, 11 are used |
-| `mtvec` | 0x305 | BASE[63:2] and MODE bit 0 (vectored) |
+| `mtvec` | 0x305 | Full 64-bit register; traps use BASE = bits [63:2], bit 0 = 1 selects vectored mode |
 | `mscratch`, `mcause`, `mtval` | 0x340, 0x342, 0x343 | Plain read/write |
 | `mepc` | 0x341 | Bit 0 forced to 0 on write |
 | `mip` | 0x344 | Read-only: MSIP (3), MTIP (7), MEIP (11) straight from the input pins |
@@ -248,8 +252,9 @@ points after it.
 **FENCE** invalidates the D-cache. **FENCE.I** invalidates the I-cache and
 flushes IF/ID and ID/EX.
 
-**Halt:** a write to CSR 0x7C0 sets `sim_halt`. After 3 more non-stalled
-cycles, `halted` latches. Fetch, the pipeline and register writes stop,
+**Halt:** a write to CSR 0x7C0 sets `sim_halt`. It passes through a 3-bit
+shift register (`halt_delay`) that advances only on non-stalled cycles, so
+`halted` latches on the fourth non-stalled cycle after the write. Fetch, the pipeline and register writes stop,
 and register-file read port A follows `dbg_gpr_addr`. The testbench uses
 this to end a test. The `dbg_gpr_addr`/`dbg_gpr_data` port reads the
 register file combinationally at any time.
@@ -259,7 +264,7 @@ register file combinationally at any time.
 `spirit_cpu_top` always instantiates `spirit_mem_cached`. It contains two
 `spirit_cache` instances and one arbiter/AXI bridge. `spirit_mem_iface`
 (an uncached I/D arbiter with the same CPU-side ports) is still in
-`sources.mk`, but only the boot-path testbenches use it.
+`sources.mk`, but only `sim/tb_mem_iface_boot.vhd` uses it.
 
 - **Caches** (`spirit_cache`): direct-mapped, 128 lines x 32 bytes (4 KB
   each). Data is in a `bram` instance (64-bit words, for DP16KD
@@ -267,10 +272,10 @@ register file combinationally at any time.
   [31:12]. The index width is fixed at 7 bits, so `G_NUM_LINES` is not a
   free parameter. A read miss fills the line with four 64-bit beats. The
   D-cache is write-through and no-write-allocate: a cacheable store
-  invalidates the line if it is present. The data of the last full
-  doubleword store (strobes `0xFF`) is kept and returned to the next
-  cacheable load from the same doubleword. The `invalidate` input clears
-  all valid bits.
+  invalidates the line if it is present. The address, data and strobes of
+  the last cacheable store are kept; if the strobes were `0xFF`, the next
+  cacheable load from the same doubleword returns that data instead of
+  reading the cache. The `invalidate` input clears all valid bits.
 - **Cacheability:** only addresses whose bits [31:28] are `0x2` (flash) or
   `0x8` (RAM) are cached. Everything else is a pass-through single access.
 - **Instruction port:** a request is accepted (`i_ack`) when no AMO lock is
@@ -307,7 +312,8 @@ apart.
 ## Clocking, reset and generics
 
 One clock and one synchronous active-high reset. After reset the core
-waits 5 cycles (`reset_count`) before fetching. The register file is not
+counts down 5 cycles (`reset_count`), then sets `pipeline_valid` and starts
+fetching. The register file is not
 reset; its contents are initialized to zero at elaboration. On the ECP5
 board top, reset is held until the PLL locks, then for 16 more cycles.
 
@@ -320,7 +326,8 @@ board top, reset is held until the PLL locks, then for 16 more cycles.
 
 ## Verification
 
-- **Lint:** `make check` analyzes every source with GHDL `--warn-error`.
+- **Lint:** `make check` analyzes the `common` packages, the `rtl/`
+  sources, `spirit_soc_top` and `sim/tb_cpu.vhd` with GHDL `--warn-error`.
 - **Unit tests:** `check` runs any `tests/vunit/tb_*.vhd`. There are none,
   so the step is empty.
 - **ISA difftests:** each `tests/isa/<name>.S` program is assembled by
@@ -331,13 +338,14 @@ board top, reset is held until the PLL locks, then for 16 more cycles.
   then dumps the registers between `DIFTEST_START` and `DIFTEST_END`.
   `tools/difftest/harness.py` runs the same ELF on
   `qemu-system-riscv64 -M virt -bios none`, reads the registers through
-  the QEMU monitor after a fixed delay, and compares x1..x31. It skips any
+  the QEMU monitor after a fixed delay (1 s), and compares x0..x31. It skips any
   register that is 0 in the RTL but nonzero in QEMU, does not compare
   memory, and is run with `--ignore-pc`.
 - **Test sources:** most tests are generated from `tests/testdata.toml` by
   `tools/gen_spirit_tests.py` (`make gen-tests-spirit`; the generated files
-  are git-ignored). About 20 are hand-written (CSR ops, traps, interrupts,
-  WFI, LR/SC, misalignment, fences). `tests/skip.mk` holds `BROKEN_SPIRIT`
+  are git-ignored via `tests/isa/.gitignore`). 22 are hand-written (CSR
+  ops, counters, traps, interrupts, MRET, WFI, LR/SC, misalignment,
+  fences). `tests/skip.mk` holds `BROKEN_SPIRIT`
   (RTL bugs) and `QUIRKS_SPIRIT`. `misalign_load` and `misalign_store` are
   QUIRKS because QEMU may handle misaligned accesses instead of trapping.
 - **`make fast`** elaborates the design and runs the `slli` difftest.
@@ -461,7 +469,8 @@ make docker-flash-diag-ecp5 && make program-flash-diag     # flash XIP check wit
 The `-smp` target cannot pass generics through the GHDL yosys plugin, so it
 edits the sources with `sed`. It sets the default of `G_NUM_CORES` in
 `spirit_ecp5_top.vhd` and changes `G_NUM_LINES` in `spirit_mem_cached.vhd`
-to `SPIRIT_SMP_CACHE_LINES`, which defaults to 64. It restores both files
+to `SPIRIT_SMP_CACHE_LINES`, which defaults to 64 (this breaks the cache
+index; see BUGS.md). It restores both files
 from `*.smp_bak` afterwards. If the build is interrupted, restore the
 `.smp_bak` files by hand.
 

@@ -5,18 +5,18 @@ SPDX-License-Identifier: CERN-OHL-S-2.0
 
 # Roadmap
 
-## FPGA coverage gaps
+## Single-core atomics and fence batch in the FPGA megatest
 
-The committed FPGA firmware (`fpga/ecp5/spirit_megatest.S` and
-`spirit_smp_test.S`) does not execute these instructions, so they are
-validated only in simulation:
+Add a batch to `fpga/ecp5/spirit_megatest.S` that runs the instructions the
+committed FPGA firmware does not execute today (they are covered only by
+simulation difftests):
 
 - FENCE.I
 - LR.W, SC.W
 - All `.W` AMOs
 - AMOAND.D, AMOOR.D, AMOXOR.D, AMOMIN.D, AMOMAX.D, AMOMINU.D, AMOMAXU.D
 
-FENCE, LR.D, SC.D, AMOADD.D and AMOSWAP.D run only in the 2-core SMP test.
-A single-core atomics batch in the megatest would cover the A extension.
+FENCE, LR.D, SC.D, AMOADD.D and AMOSWAP.D currently run only in the 2-core
+`spirit_smp_test.S`; the new batch should cover them single-core as well.
 Use word addresses with `addr[2]` both 0 and 1, and check the memory
 result as well as rd.
