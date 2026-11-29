@@ -5,6 +5,10 @@
 
 CT_GROUP := spirit
 
+# Single-test knobs (from the g6 top-level Makefile)
+TEST      ?= add
+CYCLES    ?= 10000
+
 -include $(COMMON)/sources.mk
 -include $(FLASH)/sources.mk
 include sources.mk
