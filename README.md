@@ -7,9 +7,12 @@ SPDX-License-Identifier: CERN-OHL-S-2.0
 
 SPIRIT is a RISC-V RV64IMA microcontroller CPU in VHDL-2008: a 5-stage
 in-order pipeline, machine mode only (no MMU), with an AXI4 memory
-interface, optional direct-mapped caches, and a multi-core wrapper (1–4
-cores). The instruction decoder, immediate generator and ISA package are
-generated from `rtl/isadata.toml`.
+interface, direct-mapped write-through I/D caches, and a multi-core wrapper
+(1–4 cores). The instruction decoder, immediate generator and ISA package
+are generated from `rtl/isadata.toml`.
+
+Architecture and FPGA validation procedure: [DESIGN.md](DESIGN.md).
+Planned work: [ROADMAP.md](ROADMAP.md).
 
 ## Blocks (`rtl/`)
 
@@ -26,8 +29,8 @@ generated from `rtl/isadata.toml`.
 | `hazard.vhd` | `hazard` | Load-use and AMO stall detection |
 | `csr.vhd` | `csr` | Machine-mode CSRs (mstatus, misa, mtvec, mepc, mcause, mtval, mscratch, counters) |
 | `if_id_reg.vhd`, `id_ex_reg.vhd`, `ex_mem_reg.vhd`, `mem_wb_reg.vhd` | pipeline registers | Stage registers with reset/flush/stall priority |
-| `mem_iface.vhd` | `spirit_mem_iface` | Instruction/data arbiter to AXI4 master (uncached MCU configuration) |
-| `spirit_cache.vhd`, `spirit_mem_cached.vhd` | cache | Direct-mapped, write-through cache; cached memory subsystem that replaces `mem_iface` |
+| `spirit_cache.vhd`, `spirit_mem_cached.vhd` | cache | Direct-mapped, write-through cache; I/D-cache memory subsystem and AXI4 bridge instantiated by `spirit_cpu_top` |
+| `mem_iface.vhd` | `spirit_mem_iface` | Uncached instruction/data arbiter to AXI4; not instantiated by `spirit_cpu_top` (boot-path testbenches only) |
 | `bram.vhd` | `bram` | Simple dual-port block RAM |
 | `spirit_pkg.vhd` | `spirit_pkg` | Core types |
 | `isadata.toml` | data | ISA description for the generator |
@@ -44,7 +47,6 @@ generated from `rtl/isadata.toml`.
 | `tools/gen_spirit_decode.py` | Generate decoder/immgen/ISA package from `rtl/isadata.toml` |
 | `tools/gen_spirit_megatest.py` | Build one FPGA firmware running the ISA suite |
 | `fpga/ecp5/` | ECP5 top (flash XIP boot + BRAM), AXI demux, flash diagnostic, PLL, linker scripts, megatest and SMP firmware, `ecp5.mk` |
-| `docs/fpga_validation.md` | FPGA ISA validation notes |
 
 `sources.mk` exports `SPIRIT_PKGS`, `SPIRIT_RTL`, `SPIRIT_SIM`,
 `SPIRIT_SOC_RTL` and `SPIRIT_ALL` (compile order, prefixed with
@@ -80,7 +82,8 @@ bitstream (it temporarily edits generics in the sources, then restores them).
   (121 tests, minus the 2 QUIRKS in `tests/skip.mk`) once the generated
   tests exist.
 - Known bugs: [BUGS.md](BUGS.md).
-- FPGA: validated on the ECP5-5G EVN (see `docs/fpga_validation.md`).
+- FPGA: validated on the ECP5-5G EVN (procedure in DESIGN.md, coverage
+  gaps in ROADMAP.md).
 - Not silicon-validated.
 
 ## License

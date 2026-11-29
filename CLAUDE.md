@@ -7,15 +7,17 @@ SPDX-License-Identifier: CERN-OHL-S-2.0
 
 ## Project Overview
 
-spirit: RV64IMA M-mode microcontroller CPU (5-stage pipeline, optional
+spirit: RV64IMA M-mode microcontroller CPU (5-stage pipeline, I/D
 caches, 1–4 core wrapper). Decoder/immgen/ISA package are generated from
-`rtl/isadata.toml`. See README.md.
+`rtl/isadata.toml`. See README.md; architecture and FPGA validation
+procedure in DESIGN.md.
 
 **Language constraint:** VHDL-2008 only (Verilog only for ECP5 PLL wrappers).
 
 ## Layout
 
 ```
+README.md DESIGN.md BUGS.md ROADMAP.md CONTRIBUTING.md   top-level docs
 rtl/            CPU sources + isadata.toml (decode/immgen/spirit_isa_pkg generated, committed)
 sim/            tb_cpu_spirit (difftests) and bench testbenches
 tests/isa/      difftest programs generated from tests/testdata.toml
