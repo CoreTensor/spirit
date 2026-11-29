@@ -79,18 +79,7 @@ bitstream (it temporarily edits generics in the sources, then restores them).
 - Simulation: `make check` passes all 119 ISA difftests against QEMU
   (121 tests, minus the 2 QUIRKS in `tests/skip.mk`) once the generated
   tests exist.
-- **Known issue (inherited from g6, unchanged):** the difftest list is
-  computed when make starts, before `gen-tests-spirit` creates the ~100
-  generated tests, so a fresh clone's first `make check` (and CI) runs
-  only the 20 hand-written tests.
-- **Known issue (inherited from g6):** the committed `decode.vhd`
-  sign-extends LW (correct for RV64), but `tools/gen_spirit_decode.py`
-  does not emit that line, so `make check-decode-spirit` reports drift. g6
-  regenerated the decoder implicitly on a fresh clone (mtime rule), which
-  silently dropped the fix; here regeneration is explicit and builds use
-  the committed file. Fix the generator before regenerating. (With the
-  regenerated decoder, `amoswap_neg` fails against QEMU; with the
-  committed one it passes.)
+- Known bugs: [BUGS.md](BUGS.md).
 - FPGA: validated on the ECP5-5G EVN (see `docs/fpga_validation.md`).
 - Not silicon-validated.
 
