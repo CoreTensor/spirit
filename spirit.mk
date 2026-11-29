@@ -91,7 +91,7 @@ unit-tests-spirit: work/spirit
 		$(GHDL) -a $(GHDL_STD) --workdir=work/spirit tests/vunit/tb_$$mod.vhd || exit 1; \
 		$(GHDL) -e $(GHDL_STD) --workdir=work/spirit tb_$$mod || exit 1; \
 		$(GHDL) -r $(GHDL_STD) --workdir=work/spirit tb_$$mod --stop-time=10ms 2>&1 | tee $(LOGDIR)/tb_spirit_$$mod.log; \
-		if grep -q 'FAILED\|FAIL' $(LOGDIR)/tb_spirit_$$mod.log && ! grep -q 'ALL.*PASSED' $(LOGDIR)/tb_spirit_$$mod.log; then \
+		if grep -qE '\((assertion|report) (error|failure)\)' $(LOGDIR)/tb_spirit_$$mod.log || { grep -q 'FAILED\|FAIL' $(LOGDIR)/tb_spirit_$$mod.log && ! grep -q 'ALL.*PASSED' $(LOGDIR)/tb_spirit_$$mod.log; }; then \
 			echo "--- $$mod: FAILED ---"; \
 			exit 1; \
 		fi; \
@@ -150,7 +150,7 @@ check-spirit: work/spirit gen-tests-spirit
 		$(GHDL) -a $(GHDL_STD) --workdir=work/spirit tests/vunit/tb_$$mod.vhd || exit 1; \
 		$(GHDL) -e $(GHDL_STD) --workdir=work/spirit tb_$$mod || exit 1; \
 		$(GHDL) -r $(GHDL_STD) --workdir=work/spirit tb_$$mod --stop-time=10ms 2>&1 | tee $(LOGDIR)/tb_spirit_$$mod.log; \
-		if grep -q 'FAILED\|FAIL' $(LOGDIR)/tb_spirit_$$mod.log && ! grep -q 'ALL.*PASSED' $(LOGDIR)/tb_spirit_$$mod.log; then \
+		if grep -qE '\((assertion|report) (error|failure)\)' $(LOGDIR)/tb_spirit_$$mod.log || { grep -q 'FAILED\|FAIL' $(LOGDIR)/tb_spirit_$$mod.log && ! grep -q 'ALL.*PASSED' $(LOGDIR)/tb_spirit_$$mod.log; }; then \
 			echo "--- $$mod: FAILED ---"; \
 			exit 1; \
 		fi; \
