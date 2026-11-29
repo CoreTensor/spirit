@@ -39,8 +39,7 @@ Run make from the repository root (harness paths are repository-relative).
 The decoder VHDL (`decode.vhd`, `immgen.vhd`, `spirit_isa_pkg.vhd`) is
 generated from `rtl/isadata.toml` but committed; builds use the committed
 files. Change the TOML/generator, run `make gen-decode-spirit`, and keep
-`make check-decode-spirit` clean (it currently reports the known LW
-sign-extension drift; fix the generator first).
+`make check-decode-spirit` clean.
 
 ## ECP5 FPGA Synthesis
 
@@ -50,6 +49,8 @@ After synthesis report Fmax, LUTs, FFs, BRAMs, bitstream path and SHA256.
 
 ## Policies
 
+- Known bugs are listed in BUGS.md. Record a bug you find but do not fix
+  there; the commit that fixes a bug deletes its entry.
 - If the test is correct, fix the RTL.
 - Never commit code that breaks `make fast`; run `make check` before committing.
 - New files carry the SPDX header (copyright CoreTensor Inc.,
