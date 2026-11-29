@@ -20,9 +20,6 @@ fpga/ecp5/seed-*/
 fpga/ecp5/*.tar.gz
 
 # spirit-specific generated files
-rtl/spirit_isa_pkg.vhd
-rtl/decode.vhd
-rtl/immgen.vhd
 *.hex
 *.bin
 fpga/ecp5/spirit_boot_rom_synth.vhd

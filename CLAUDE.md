@@ -16,7 +16,7 @@ caches, 1–4 core wrapper). Decoder/immgen/ISA package are generated from
 ## Layout
 
 ```
-rtl/            CPU sources + isadata.toml (decode/immgen/spirit_isa_pkg generated)
+rtl/            CPU sources + isadata.toml (decode/immgen/spirit_isa_pkg generated, committed)
 sim/            tb_cpu_spirit (difftests) and bench testbenches
 tests/isa/      difftest programs generated from tests/testdata.toml
 tools/          asm2hex, difftest harness, decode/test/megatest generators
@@ -36,8 +36,11 @@ make check RTL_BUILD=../rtl-build COMMON=../common FLASH=../flash   # live depen
 ```
 
 Run make from the repository root (harness paths are repository-relative).
-Edit `rtl/isadata.toml` + `tools/gen_spirit_decode.py`, never the generated
-VHDL.
+The decoder VHDL (`decode.vhd`, `immgen.vhd`, `spirit_isa_pkg.vhd`) is
+generated from `rtl/isadata.toml` but committed; builds use the committed
+files. Change the TOML/generator, run `make gen-decode-spirit`, and keep
+`make check-decode-spirit` clean (it currently reports the known LW
+sign-extension drift; fix the generator first).
 
 ## ECP5 FPGA Synthesis
 
