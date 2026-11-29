@@ -60,7 +60,7 @@ architecture rtl of spirit_cache is
     constant OFFSET_BITS : natural := G_LINE_BITS;        -- 5
     constant TAG_HI      : natural := 31;  -- 32-bit physical addresses
     constant TAG_LO      : natural := INDEX_BITS + OFFSET_BITS;  -- 12
-    constant TAG_BITS    : natural := TAG_HI - TAG_LO + 1;      -- 52
+    constant TAG_BITS    : natural := TAG_HI - TAG_LO + 1;      -- 20
     constant INDEX_HI    : natural := TAG_LO - 1;               -- 11
     constant INDEX_LO    : natural := OFFSET_BITS;               -- 5
 

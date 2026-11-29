@@ -14,7 +14,7 @@
 -- Config: RV64IMA MCU, flash XIP + 4KB BRAM, GPIO, CLINT timer
 --
 -- LED Debug Map (active-low):
---   LED7 (D12):        Heartbeat (~0.6 Hz blink, proves PLL + fabric alive)
+--   LED7 (D12):        Heartbeat (~1.4 Hz blink, ~0.7 s period; proves PLL + fabric alive)
 --   LED6..0 (D11..D5): GPIO[6:0] — 7-bit test status code
 --
 -- Memory Map:
@@ -105,7 +105,7 @@ begin
     rst_n <= not rst;
 
     ---------------------------------------------------------------------------
-    -- Heartbeat counter (~0.7 Hz blink at 24 MHz)
+    -- Heartbeat counter: bit 23 at 24 MHz (~1.4 Hz blink, ~0.7 s period)
     ---------------------------------------------------------------------------
     process(sys_clk)
     begin
@@ -191,7 +191,7 @@ begin
 
     ---------------------------------------------------------------------------
     -- LED Output (active-low: '0' = LED ON)
-    --   LED7: Heartbeat (~0.7 Hz blink)
+    --   LED7: Heartbeat (~1.4 Hz blink, ~0.7 s period)
     --   LED6..0: GPIO[6:0] — 7-bit test status code
     ---------------------------------------------------------------------------
     led_o(7) <= not heartbeat_cnt(23);

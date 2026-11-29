@@ -19,8 +19,8 @@ entity spirit_mul is
         rst    : in  std_logic;
         start  : in  std_logic;
         op     : in  alu_op_t;
-        a      : in  word_t;                         -- rs1 (forwarded)
-        b      : in  word_t;                         -- rs2 (forwarded)
+        a      : in  word_t;                         -- rs1 (id_ex_rs1_val, not forwarded)
+        b      : in  word_t;                         -- rs2 (id_ex_rs2_val, not forwarded)
         result : out word_t;
         busy   : out std_logic
     );
