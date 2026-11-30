@@ -3,43 +3,50 @@ SPDX-FileCopyrightText: 2026 CoreTensor Inc.
 SPDX-License-Identifier: CERN-OHL-S-2.0
 -->
 
-# spirit design
+# Spirit RV64 microarchitecture
 
-spirit is an RV64IMA (plus Zicsr and Zifencei) machine-mode-only CPU in
-VHDL-2008. It has a 5-stage in-order pipeline, no MMU and no S/U modes,
-direct-mapped write-through I/D caches, and a 128-bit AXI4 master. The
-multi-core wrapper `spirit_soc_top` puts 1 to 4 cores behind one AXI4
-port. This document describes the RTL in `rtl/` and how it is verified.
-README.md lists the files; BUGS.md lists the known bugs.
+Spirit provides a physical-address, machine-mode RV64 pipeline for
+embedded firmware. A cache and bridge layer converts local instruction
+and data requests to a single AXI4 master. The multicore wrapper
+arbitrates that interface across harts and propagates reservation
+invalidations. The FPGA platform connects the same memory contract
+to boot and peripheral devices.
 
-## Overview
-
-| Item | Value |
-|---|---|
-| Core top | `spirit_cpu_top` (`rtl/cpu_top.vhd`) |
-| SoC top | `spirit_soc_top` (`rtl/spirit_soc_top.vhd`), same AXI port, N cores |
-| ISA | RV64I, M, A, Zicsr, Zifencei; `misa` = `0x8000000000001101` (MXL=2, A, I, M) |
-| Privilege | M-mode only; SRET and SFENCE.VMA decode as illegal |
-| Memory port | AXI4 master, 64-bit address, 128-bit data, single-beat transactions |
-| Clock / reset | One clock domain; synchronous active-high `rst` |
-| Shared packages | `common`: `safe_numeric_pkg`, `axi4_pkg` |
-
+```mermaid
+flowchart TB
+    FETCH["Fetch and decode"] --> EX["Integer execute and CSR"]
+    EX --> MEM["Load/store and AMO sequencer"]
+    MEM --> WB["Register writeback and traps"]
+    FCTRL["Instruction cache"] <--> FETCH
+    DCTRL["Data cache and write-through path"] <--> MEM
+    FCTRL & DCTRL <--> AXI["Per-core AXI4 bridge"]
+    AXI <--> SHARE["Optional multicore AXI arbiter"]
+    SHARE <--> SOC["Memory and boot fabric"]
+    WB -->|Trap redirect| FETCH
 ```
-            spirit_cpu_top
- +----------------------------------------------------------------+
- |  fetch -> IF/ID -> decode/immgen -> ID/EX -> execute -> EX/MEM  |
- |    ^               regfile, hazard          alu, mul, div  |    |
- |    |                                        csr            v    |
- |    |                     MEM/WB <- memory <-----------------+   |
- |    |                     writeback -> regfile               |   |
- |    |                                       AMO FSM ---------+   |
- |    |  i_*                                    d_*            |   |
- |  +-+---------------------- spirit_mem_cached ---------------+-+ |
- |  |  spirit_cache (I$)   spirit_cache (D$)   arbiter/AXI bridge | |
- |  +-------------------------------------------------------+----+ |
- +----------------------------------------------------------|------+
-                                                            | AXI4
-```
+
+## Integration and execution contract
+
+| Boundary | Current behavior |
+| --- | --- |
+| Core and wrapper | `spirit_cpu_top` is one core. `spirit_soc_top` connects one to four harts to the same AXI port shape. |
+| ISA and privilege | RV64IMA plus Zicsr and Zifencei. M-mode only, with no MMU. |
+| Clock/reset | Single clock, synchronous active-high reset, and a configurable initial PC. |
+| Memory | 64-bit AXI4 addresses and 128-bit data. The per-core bridge translates narrower transfers into single-beat accesses. |
+| Shared memory | Write-through caches with explicit software invalidation. The multicore wrapper masks other requests during the lock interval and broadcasts write addresses for reservation invalidation. |
+
+Fetch has one request outstanding and currently issues instructions
+more slowly than the execution pipeline could consume them. The spacing
+affects forwarding assumptions, CSR visibility and reset/return
+sequencing. See [instruction supply](#instruction-supply-and-issue-rate)
+before changing the fetch path.
+
+A hart handles aligned data operations through the data cache and
+forms trap state in writeback. The current RTL does not propagate AXI
+response errors as access faults, and a misaligned store can reach
+the bus before trapping. The multicore AMO lock leaves the read half
+outside the lock interval. See [BUGS.md](BUGS.md) for those semantics
+and the current LR/SC limitations.
 
 ## Pipeline
 
@@ -288,7 +295,7 @@ register file combinationally at any time.
   `arlock`/`awlock` are 0, and the response codes are not checked
   (`d_fault` and `i_fault` are tied low).
 
-## spirit_soc_top
+## Multicore wrapper
 
 `spirit_soc_top` (`G_NUM_CORES` 1..4, `G_RESET_PC`) has the same AXI port
 as `spirit_cpu_top`. Core `i` gets `G_HART_ID` = i. All cores share the
@@ -355,7 +362,7 @@ board top, reset is held until the PLL locks, then for 16 more cycles.
 - **Decoder drift:** `make check-decode-spirit`.
 - **FPGA:** see below.
 
-## FPGA validation
+## FPGA boot and validation
 
 Validation on the board uses firmware that runs instruction tests and
 reports through LEDs. There is no UART trace and no debug probe.
@@ -499,3 +506,12 @@ riscv64-unknown-elf-objdump -d fpga/ecp5/spirit_megatest.elf | head -40
 head -3 fpga/ecp5/spirit_boot_rom_synth.vhd                # "-- Source: <bin>" names the embedded binary
 xxd fpga/ecp5/spirit_megatest.bin | head -5                # compare with the ROM init data
 ```
+
+
+## Source entry points
+
+Start at [CPU top](rtl/cpu_top.vhd), [cached memory interface](rtl/spirit_mem_cached.vhd)
+and [multicore wrapper](rtl/spirit_soc_top.vhd). The compile-order
+groups are in [sources.mk](sources.mk). Run `make gen-tests-spirit`
+separately before `make check` when validating a fresh checkout,
+so make discovers the generated ISA programs.
